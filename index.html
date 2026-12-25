@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Palmbound</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect x='3' y='6' width='10' height='9' fill='%23d9653b'/><circle cx='8' cy='4' r='3.4' fill='%23f2b134'/></svg>">
+<style>
+  :root { --ink:#17212b; --paper:#f4ead7; --rust:#d9653b; --teal:#1f5c63; font-family: "Trebuchet MS", Verdana, sans-serif; color: var(--ink); }
+  * { box-sizing: border-box; } html, body { margin: 0; height: 100%; overflow: hidden; background: #05070a; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  [hidden] { display: none !important; }
+  #menu { position: fixed; inset: 0; overflow: auto; display: grid; align-items: center; padding: 24px clamp(16px, 7vw, 110px); }
+  .card { width: min(430px, 100%); background: var(--paper); padding: 26px; border-left: 10px solid var(--rust); }
+  h1 { margin: 0 0 4px; font-size: 44px; letter-spacing: -1px; } p { margin: 0 0 16px; line-height: 1.4; }
+  label { display: block; font-size: 14px; font-weight: bold; margin: 12px 0 4px; }
+  input[type=text] { width: 100%; font: inherit; font-size: 18px; padding: 10px; border: 2px solid var(--ink); background: #fff; color: var(--ink); }
+  #code { text-transform: uppercase; letter-spacing: 4px; }
+  .row { display: flex; gap: 10px; margin-top: 14px; } .check { font-weight: normal; display: flex; gap: 8px; align-items: center; min-height: 32px; }
+  .check input { width: 20px; height: 20px; }
+  button { font: inherit; font-weight: bold; font-size: 17px; padding: 12px 16px; border: 0; background: var(--teal); color: #fff; cursor: pointer; }
+  button.main { background: #a8401b; flex: 1; } button:hover:not(:disabled) { filter: brightness(1.15); } button:disabled { opacity: .5; cursor: default; }
+  :focus-visible { outline: 3px solid #f2b134; outline-offset: 2px; }
+  #swatches { display: flex; gap: 8px; } #swatches button { width: 40px; height: 40px; padding: 0; border: 3px solid transparent; } #swatches button[aria-pressed=true] { border-color: var(--ink); }
+  .small { font-size: 13px; margin: 14px 0 0; } #status { min-height: 20px; font-weight: bold; margin: 12px 0 0; }
+  #hud { position: fixed; inset: 0; pointer-events: none; color: #fff; text-shadow: 0 1px 3px #000; }
+  #hud > div { position: absolute; } #top { top: 14px; left: 0; right: 0; text-align: center; font-size: 22px; font-weight: bold; }
+  #sub { top: 44px; left: 0; right: 0; text-align: center; }
+  #cross { left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px; border: 2px solid #ffd27a; border-radius: 50%; }
+  #side { top: 14px; left: 14px; pointer-events: auto; background: #17212bcc; padding: 12px; width: 230px; text-shadow: none; }
+  #side button { font-size: 14px; padding: 8px 10px; } #players { list-style: none; margin: 10px 0 0; padding: 0; }
+  @media (max-width: 900px) { #top, #sub { left: 250px !important; font-size: 16px !important; } #sub { top: 58px !important; } }
+  #players li { display: flex; align-items: center; gap: 8px; min-height: 36px; } #players span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #players i { width: 14px; height: 14px; border-radius: 50%; } #help { bottom: 14px; left: 0; right: 0; text-align: center; }
+</style>
+</head>
+<body>
+<div id="menu"><main class="card">
+  <h1>Palmbound</h1>
+  <p>Swing and climb around a dark room until the match starts. Then take a chair: six chambers, one round, one revolver.</p>
+  <label for="name">Name</label><input id="name" type="text" maxlength="16" autocomplete="off">
+  <label id="colorLabel">Colour</label><div id="swatches" role="group" aria-labelledby="colorLabel"></div>
+  <label for="code">Room code</label><input id="code" type="text" maxlength="12" autocomplete="off" placeholder="New room">
+  <label class="check"><input id="mic" type="checkbox" checked> Use my microphone</label>
+  <label class="check"><input id="smooth" type="checkbox"> Smooth turning (off is 45° snap)</label>
+  <div class="row"><button id="vr" class="main" disabled>Checking for VR…</button><button id="desk">Mouse &amp; keyboard</button></div>
+  <p id="status" role="status"></p>
+  <p class="small">Players connect directly to each other, so people in your room could see your IP address. Only share the code with people you trust. <a href="licenses.txt">Credits</a></p>
+</main></div>
+<div id="hud" hidden>
+  <div id="top" role="status"></div><div id="sub"></div><div id="cross" hidden></div>
+  <div id="side"><button id="copy">Copy invite link</button> <button id="micBtn">Mic</button><ul id="players"></ul></div>
+  <div id="help">Click to look around. WASD to move, Space to jump, hold the mouse button to reach. On your turn: click to shoot, F to aim at yourself. M to mute, Esc to free the mouse.</div>
+</div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
