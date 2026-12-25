@@ -15,8 +15,8 @@ The headset will warn about the certificate because it is self-made: choose Adva
 If the page does not load, allow Node.js through Windows Firewall on private networks.
 Add `?lan` to the address to introduce players through your own PC instead of the public relays.
 
-To play with friends elsewhere, run `npm run build` and put the `dist` folder on any static HTTPS host.
-Then share the invite link.
+To play with friends elsewhere, open https://nottrashgames-hue.github.io/palmbound/ and share the invite link.
+That page is the `gh-pages` branch, which holds the contents of `dist` after `npm run build`.
 
 ## Controls
 
