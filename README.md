@@ -41,6 +41,13 @@ In VR, look at your left forearm for the turn, room code and microphone.
 
 Take longer than 30 seconds and the gun goes off at you. The dead fall as ragdolls, and look on as ghosts until the next match.
 
+During a match the room goes dark and fog closes in around the table. Players still in the match can't see anyone who is out or only watching.
+
+## Textures and sounds
+
+Concrete, floor planks and wood are photographed materials from ambientCG. The gun and the hits are recordings from Freesound.
+All are CC0, and `public/licenses.txt` lists each one. The fog and the lamp are in `src/mood.js`; the sound file and its cut points are in `src/sound.js`.
+
 ## How it works
 
 - `src/locomotion.js` is a port of the official GorillaLocomotion `Player.cs`, with the values from its prefab

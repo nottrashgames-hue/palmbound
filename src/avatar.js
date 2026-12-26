@@ -2,6 +2,7 @@
 // hand built the same way. Everything is computed into two instanced meshes, so any number of
 // players costs two draw calls.
 import * as THREE from 'three';
+import { foggy } from './mood.js';
 
 const V = () => new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0), FWD = new THREE.Vector3(0, 0, -1);
@@ -36,7 +37,7 @@ export function solveElbow(shoulder, hand, pole, upper, lower, out) {
 
 export class AvatarRenderer {
   constructor(scene, maxPlayers = 8) {
-    const material = new THREE.MeshLambertMaterial();
+    const material = foggy(new THREE.MeshLambertMaterial());
     this.boxes = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), material, maxPlayers * 48);
     this.balls = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 14, 10), material, maxPlayers * 64);
     this.glows = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 14, 10), new THREE.MeshBasicMaterial({ color: 0xffe2a8 }), 4); // muzzle flash

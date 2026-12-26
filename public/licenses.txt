@@ -1,5 +1,15 @@
 Palmbound is an original game. It is not affiliated with Another Axiom or Gorilla Tag.
 
+Textures are from ambientCG (https://ambientcg.com), CC0 1.0: Concrete031, WoodFloor041 and Wood066.
+
+Sounds are recordings from Freesound (https://freesound.org), CC0 1.0, trimmed for the game:
+  gunshot       541818 by Nox_Sound
+  dry fire      540066 by Nox_Sound
+  hammer        402790 by acidsnowflake
+  cylinder      795313 by Guy_Personface
+  hits on wood  210258 by Soundscape_Leuphana, 569495 by Blazewasbored, 787456 by nottooloud_1
+  hits on walls 572509 by leffrank
+
 Arm movement is ported from GorillaLocomotion (https://github.com/Another-Axiom/GorillaLocomotion):
 
 MIT License

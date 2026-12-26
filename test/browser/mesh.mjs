@@ -1,4 +1,4 @@
-// Three real pages in one room: poses, voice, spark passing, a lying client and the host leaving.
+// Three real pages in one room: poses, voice, footsteps, a match, a lying client and the host leaving.
 import { browser, check, finish, player, serve, setDrawing, shot, until } from './util.mjs';
 const s = await serve(4181), b = await browser();
 try {
@@ -28,6 +28,13 @@ try {
   check('others are drawn where they really are, head 0.49 m up', err < 0.05, `${(err * 100).toFixed(1)} cm off`);
   await cy.evaluate(() => { palmbound.place([-5.8, 0, 0]); palmbound.loco.turn(-Math.PI / 2 - palmbound.loco.yaw); });
   await setDrawing(cy, true); await cy.waitForTimeout(500); await shot(cy, 'mesh-players.png'); await setDrawing(cy, false);
+
+  const steps = async (p) => (await p.evaluate(() => palmbound.sound.played.wood ?? 0));
+  for (const p of pages) await until(p, () => palmbound.sound.recordings);
+  const quiet = [await steps(cy), await steps(bo)];
+  await cy.evaluate(() => palmbound.place([-5, 0, 4])); await cy.keyboard.down('KeyD'); await cy.waitForTimeout(1300); await cy.keyboard.up('KeyD'); await cy.waitForTimeout(300);
+  const loud = [await steps(cy), await steps(bo)];
+  check('walking makes steps that you and others hear', loud[0] - quiet[0] >= 2 && loud[1] - quiet[1] >= 2, loud.map((x, i) => x - quiet[i]).join(' and '));
 
   // a match: the timer, the chairs, a lying client, blank then self, a death, and the host leaving
   await ada.evaluate(() => clearInterval(hold)); await ada.waitForTimeout(700);
@@ -64,6 +71,10 @@ try {
   await until(ada, (id) => !palmbound.net.state.alive.includes(id), st.turn, 5000);
   for (const p of pages) await until(p, (id) => palmbound.ragdolls.has(id), st.turn, 5000);
   check('a live round drops a ragdoll on every page, and the dead player becomes a ghost', await shooter.evaluate(() => palmbound.ghost && !palmbound.seat));
+  const see = (p) => p.evaluate(() => [...palmbound.shown]);
+  await bo.waitForTimeout(300);
+  const living = pages.filter((p) => p !== shooter), seenBy = await Promise.all(living.map(see)), byDead = await see(shooter);
+  check('players still in cannot see the one who is out, who can still see them', seenBy.every((x) => x.length === 1 && !x.includes(st.turn)) && byDead.length === 2, `${seenBy.map((x) => x.length)} and ${byDead.length}`);
   const watcher = pages.find((p) => p !== shooter && p !== ada) ?? cy;
   await setDrawing(watcher, true); await watcher.waitForTimeout(1500); await shot(watcher, 'match-body.png'); await setDrawing(watcher, false);
 

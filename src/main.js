@@ -7,6 +7,7 @@ import { RULES } from './rules.js';
 import { AvatarRenderer, makeColors, makePose } from './avatar.js';
 import { buildLevel, KILL_Y, SPAWNS, TABLE } from './level.js';
 import { buildScene, Panel } from './scene.js';
+import { foggy } from './mood.js';
 import { DesktopInput, XRInput } from './input.js';
 import { Sound, micConstraints } from './sound.js';
 import { Net, cleanCode, makeCode } from './net.js';
@@ -26,7 +27,7 @@ renderer.xr.setFoveation(1);
 document.body.prepend(renderer.domElement);
 
 const boxes = buildLevel(), world = new World(boxes);
-const { scene, shadows, flash } = buildScene(boxes);
+const { scene, shadows, flash, mood } = buildScene(boxes);
 const camera = new THREE.PerspectiveCamera(75, 1, 0.02, 60);
 const rig = new THREE.Group();
 rig.add(camera); scene.add(rig);
@@ -38,6 +39,7 @@ const board = new Panel(1.5, 0.42, 1024); // floats over the table, turned to ea
 board.mesh.visible = false; scene.add(board.mesh);
 const gun = new Revolver(renderer);
 scene.add(gun.object);
+gun.object.traverse((o) => { if (o.material) foggy(o.material); });
 const curtain = new THREE.Mesh(new THREE.SphereGeometry(0.25, 12, 8), new THREE.MeshBasicMaterial({ color: 0, side: THREE.BackSide, transparent: true, opacity: 0, depthTest: false, depthWrite: false }));
 curtain.renderOrder = 100; curtain.frustumCulled = false; curtain.visible = false; scene.add(curtain);
 const colorsOf = new Map();
@@ -45,7 +47,7 @@ const colors = (hex) => { if (!colorsOf.has(hex)) colorsOf.set(hex, makeColors(h
 
 let sound = null, net = null, micStream = null, micMuted = false, needPlace = false, playing = false, mode = 'menu';
 let profile = { name: 'Player', color: COLORS[Math.floor(Math.random() * COLORS.length)] };
-const drawn = new Map(), tags = new Map(), muted = new Set();
+const shown = new Set(), drawn = new Map(), tags = new Map(), muted = new Set();
 
 // ---- menu ----
 const saved = (() => { try { return JSON.parse(localStorage.getItem('palmbound')) ?? {}; } catch { return {}; } })();
@@ -262,6 +264,8 @@ function updateGun(dt, inVR) {
     if (pose.gun) { holder = pose; hand = pose.gun; }
   } else if (s.phase === 'play' && drawn.get(s.turn)?.gun) { holder = drawn.get(s.turn); hand = holder.gun; }
   held0 = pose.gun;
+  if (holder && !cocked) sound.cock(holder[hand], s.cooldown > 1 ? 0.8 : 0); // not on top of the last shot
+  cocked = !!holder;
 
   if (holder) {
     const at = hand === 'left' ? 0 : 3;
@@ -293,8 +297,23 @@ function updateGun(dt, inVR) {
   } else pulled = true;
   desktop.fire = false;
 }
-let held0 = null, askedAt = 0;
+let held0 = null, askedAt = 0, cocked = false;
 const sideways = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2);
+
+// What a hand is touching, or else what is under it.
+const under = { depth: 0, normal: new THREE.Vector3(), box: null };
+function surfaceAt(p) {
+  const box = world.overlap(p, 0.12, 0, under) ? under.box : world.rayCast(p, ray, 6, hit) ? hit.box : null;
+  return box?.tag === '' ? 'concrete' : box?.tag === 'table' || box?.tag === 'metal' ? 'table' : 'wood';
+}
+// With a keyboard there are no hands on the ground, so each stride counts as a touch. Others hear it the same way.
+let stride = 0, airborne = false;
+function step() {
+  const walking = loco.grounded && Math.hypot(loco.velocity.x, loco.velocity.z) > 1, beat = Math.sin(now() * 9);
+  stride = walking ? (Math.abs(beat) > 0.35 ? Math.sign(beat) : 0) : 0;
+  loco.wasLeftTouching = stride > 0 || (airborne && loco.grounded); loco.wasRightTouching = stride < 0;
+  airborne = !loco.grounded;
+}
 
 function updateSelf(dt, frame) {
   const space = renderer.xr.getReferenceSpace();
@@ -309,12 +328,13 @@ function updateSelf(dt, frame) {
     if (needPlace) { needPlace = false; if (seat) loco.sit(seat.anchor, faceTable(seat.anchor.x, seat.anchor.z)); else place(freeChair()); }
     if (seat) loco.updateSeated(dt, seat.anchor); else loco.updateBodyOnly(dt);
   }
+  if (!inVR && !seat) step();
   loco.head(pose.head); loco.headQuat(pose.headQuat);
   if (pose.head.y < KILL_Y) { place(freeChair()); loco.head(pose.head); }
   for (const [hand, last, touch, was] of [['left', loco.lastLeft, loco.wasLeftTouching, pose.leftTouch], ['right', loco.lastRight, loco.wasRightTouching, pose.rightTouch]]) {
     if (touch && !was) {
       const hit = Math.min(1, last.distanceTo(pose[hand]) / Math.max(dt, 1e-3) / 5);
-      sound?.slap(last, hit); xr.buzz(hand, 0.25 + hit * 0.6, 35);
+      sound?.hit(surfaceAt(last), last, hit); xr.buzz(hand, 0.25 + hit * 0.6, 35);
     }
     pose[hand].copy(last);
     if (input[`${hand}Quat`]) pose[`${hand}Quat`].copy(loco.rigQuat).multiply(input[`${hand}Quat`]);
@@ -354,7 +374,7 @@ function detail() { // second line: what to do, then the odds
   if (target) return `Aiming at ${target === net.selfId ? 'YOURSELF' : who(target)}   ${time}`;
   return mode === 'vr' ? `Point it at ${s.mustSelf ? 'your own head' : 'a head'}, pull the trigger   ${time}` : `Look at a player and click, or press F for yourself   ${time}`;
 }
-let lastPhase = 'free', lastTick = 0;
+let lastPhase = 'free', lastTick = 0, dreading = false;
 function cues() {
   const s = net.state;
   if (s.phase !== lastPhase) {
@@ -378,30 +398,37 @@ renderer.setAnimationLoop((_, frame) => {
   avatars.begin(); shadows.count = 0;
   if (playing) {
     updateSelf(dt, frame);
-    net.update(pose);
     drawn.clear();
     for (const p of net.players.values()) {
       const r = p.buffer.sample(t);
       if (!r) continue;
       drawn.set(p.id, r);
-      }
+    }
     updateGun(dt, renderer.xr.isPresenting);
+    net.update(pose); // only now, so others get the hand as it aims the gun
     followMatch(dt);
-    lastPose.clear();
+    lastPose.clear(); shown.clear();
     for (const id of net.state.alive) { const p = poseOf(id); if (p) lastPose.set(id, AvatarRenderer.joints(p)); }
     for (const p of net.players.values()) {
       const r = drawn.get(p.id);
       if (!r) continue;
       const dead = net.state.phase === 'play' && !isAlive(p.id);
+      if (dead && isAlive(net.selfId)) { // players at the table never see those who are out or only watching
+        touches.delete(p.id);
+        if (tags.has(p.id)) tags.get(p.id).mesh.visible = false;
+        continue;
+      }
+      shown.add(p.id);
       avatars.draw(r, colors(p.color), { talk: sound.level(p.id), ghost: dead });
       if (!dead) shadow(r.head, 0.24);
       const was = touches.get(p.id) ?? {};
-      if (r.leftTouch && !was.l) sound.slap(r.left);
-      if (r.rightTouch && !was.r) sound.slap(r.right);
+      if (r.leftTouch && !was.l) sound.hit(surfaceAt(r.left), r.left);
+      if (r.rightTouch && !was.r) sound.hit(surfaceAt(r.right), r.right);
       touches.set(p.id, { l: r.leftTouch, r: r.rightTouch });
       let tag = tags.get(p.id);
       if (!tag) { tag = new Panel(0.6, 0.12, 256); tags.set(p.id, tag); scene.add(tag.mesh); }
       tag.draw([[p.name, target === p.id ? '#ff6a4d' : dead ? '#9fb2c8' : '#ffffff']], '');
+      tag.mesh.visible = true;
       tag.mesh.position.copy(r.head).setY(r.head.y + 0.28);
       tag.mesh.lookAt(pose.head);
     }
@@ -412,6 +439,9 @@ renderer.setAnimationLoop((_, frame) => {
     if (flashLeft > 0) { gun.muzzle(flash.position); avatars.glow(flash.position, 0.035 + Math.random() * 0.03); avatars.glow(gun.direction(aimDir).multiplyScalar(0.06).add(flash.position), 0.025); }
     shadow(pose.head, 0.24); shadow(pose.left, 0.06); shadow(pose.right, 0.06);
     cues();
+    const inMatch = net.state.phase === 'play' || net.state.phase === 'results';
+    mood.update(dt, inMatch, net.state.phase === 'play' && !isAlive(net.selfId));
+    if (inMatch !== dreading) { dreading = inMatch; sound.dread(inMatch ? 1 : 0); }
     sound.update(pose.head, pose.headQuat, (id) => drawn.get(id)?.head);
     const line = headline(), sub = detail();
     if ($('top').textContent !== line) $('top').textContent = line;
@@ -443,4 +473,4 @@ function resize() {
 addEventListener('resize', resize); resize();
 addEventListener('pagehide', () => net?.leave());
 
-if (params.has('debug')) window.palmbound = { scene, camera, loco, pose, world, renderer, stats, get net() { return net; }, get sound() { return sound; }, drawn, place, gun, xr, desktop, ragdolls, get seat() { return seat; }, get ghost() { return ghost; }, get target() { return target; } };
+if (params.has('debug')) window.palmbound = { scene, camera, loco, pose, world, renderer, stats, shown, mood, get net() { return net; }, get sound() { return sound; }, drawn, place, gun, xr, desktop, ragdolls, get seat() { return seat; }, get ghost() { return ghost; }, get target() { return target; } };

@@ -40,6 +40,13 @@ try {
   const aim = await vr.evaluate(() => [palmbound.pose.gun, palmbound.target === [...palmbound.net.players.keys()][0]]);
   check('squeezing the grip picks it up, and pointing at a player targets them', aim[0] === 'right' && aim[1], aim.join(', '));
   await shot(vr, 'match-aim.png');
+  // what the other person sees: the same hand, turned the same way, with the barrel on them
+  const angles = (a, b) => 2 * Math.acos(Math.min(1, Math.abs(a.reduce((s, x, i) => s + x * b[i], 0)))) * 180 / Math.PI;
+  const mine = await vr.evaluate(async () => { await frames(20); return { q: palmbound.pose.rightQuat.toArray(), p: palmbound.pose.right.toArray() }; });
+  await pc.waitForTimeout(400);
+  const theirs = await pc.evaluate(() => { const V = palmbound.pose.head.constructor, r = [...palmbound.drawn.values()][0], m = palmbound.gun.muzzle(new V()), d = palmbound.gun.direction(new V()), to = palmbound.pose.head.clone().sub(m); return { q: r.rightQuat.toArray(), p: r.right.toArray(), miss: d.angleTo(to) * 180 / Math.PI }; });
+  check('the person aimed at sees the hand turned the same way, with the barrel pointing at them', angles(mine.q, theirs.q) < 2 && theirs.miss < 6 && Math.hypot(...mine.p.map((x, i) => x - theirs.p[i])) < 0.02, `hand ${angles(mine.q, theirs.q).toFixed(1)} deg off, barrel ${theirs.miss.toFixed(1)} deg off`);
+  await setDrawing(pc, true); await pc.evaluate(() => { document.querySelector('#hud').style.opacity = 0; }); await pc.waitForTimeout(500); await shot(pc, 'match-aimed-at.png'); await setDrawing(pc, false);
   await until(vr, () => palmbound.net.state.cooldown === 0);
   await vr.evaluate(() => press('trigger', 1));
   await until(pc, () => palmbound.net.state.mustSelf, null, 5000);
@@ -54,6 +61,9 @@ try {
   await until(vr, () => palmbound.net.state.last.n === 2 && palmbound.net.state.turn !== palmbound.net.selfId, null, 5000);
   check('surviving passes the turn on', true);
   await until(pc, () => palmbound.pose.gun === 'right' && palmbound.net.state.cooldown === 0);
+  const back = await vr.evaluate(() => { const V = palmbound.pose.head.constructor, m = palmbound.gun.muzzle(new V()), d = palmbound.gun.direction(new V()); return [d.angleTo(palmbound.pose.head.clone().sub(m)) * 180 / Math.PI, d.toArray(), [...palmbound.drawn.values()][0].rightQuat.toArray()]; });
+  const real = await pc.evaluate(() => [palmbound.gun.direction(new palmbound.pose.head.constructor()).toArray(), palmbound.pose.rightQuat.toArray()]);
+  check('and a mouse player holding the gun looks right in VR', angles(back[2], real[1]) < 2 && Math.hypot(...back[1].map((x, i) => x - real[0][i])) < 0.05, `hand ${angles(back[2], real[1]).toFixed(1)} deg off`);
   await vr.evaluate(async () => { await press('trigger', 0); await press('squeeze', 0); hands(1.42, -0.35, 0.2); await frames(20); });
   await shot(vr, 'match-opponent.png');
   await vr.evaluate(() => { palmbound.net.host.random = () => 0; });
@@ -62,6 +72,8 @@ try {
   const calls = await vr.evaluate(async () => { await frames(90); return palmbound.renderer.info.render.calls; });
   check('the survivor wins and is free to move again', await vr.evaluate(() => palmbound.net.state.winner === palmbound.net.selfId && !palmbound.seat));
   await shot(vr, 'match-over.png');
+  const heard = await vr.evaluate(() => palmbound.sound.played);
+  check('recorded sounds play: hammer, blank, gunshot, cylinder', ['cock', 'dry', 'shot', 'spin'].every((k) => heard[k] > 0), JSON.stringify(heard));
   check('still light enough for a headset', calls <= 40, `${calls} draw calls`);
   check('no page errors', !vr.errors.length && !pc.errors.length, [...vr.errors, ...pc.errors].join(' | '));
 } catch (e) { check('match run finished', false, String(e.stack).slice(0, 700)); } finally { await finish(b); }

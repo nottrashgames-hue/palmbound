@@ -1,8 +1,15 @@
-// Voice chat and synthesized sounds, all placed in 3D around the listener.
+// Voice chat and recorded effects, all placed in 3D around the listener.
 import { Vector3 } from 'three';
 
 export const micConstraints = { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } };
 const f = new Vector3(), u = new Vector3();
+
+// Where each recording sits in sounds/effects.mp3: start and length in seconds.
+const CUTS = {
+  shot: [[0.1, 0.8969], [1.0969, 0.9047], [2.1016, 0.9015]], dry: [[3.1032, 0.373], [3.5761, 0.361]], cock: [[4.0371, 0.5288]], spin: [[4.6659, 0.2847], [5.0505, 0.2369]],
+  wood: [[5.3874, 0.1673], [5.6547, 0.2052], [5.96, 0.2175], [6.2775, 0.231], [6.6085, 0.2163], [6.9247, 0.2493]], table: [[7.274, 0.5254]],
+  concrete: [[7.8995, 0.1795], [8.1789, 0.1796], [8.4585, 0.1827], [8.7413, 0.2228]],
+};
 
 export class Sound {
   constructor() {
@@ -12,9 +19,22 @@ export class Sound {
     this.effects = this.ctx.createGain(); // ducked while someone talks
     this.effects.connect(this.master);
     this.voices = new Map();
-    const n = this.ctx.createBuffer(1, this.ctx.sampleRate * 0.2, this.ctx.sampleRate), d = n.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    this.noise = n;
+    // The room's echo: a second of fading, darkening noise, as bare concrete gives back.
+    const rate = this.ctx.sampleRate, n = this.ctx.createBuffer(2, rate * 1.1, rate);
+    for (const c of [0, 1]) { const d = n.getChannelData(c); let v = 0; for (let i = 0; i < d.length; i++) { const x = i / d.length; v += (Math.random() * 2 - 1 - v) * (0.75 - 0.6 * x); d[i] = v * (1 - x) ** 5; } }
+    this.echo = new ConvolverNode(this.ctx, { buffer: n }); this.echo.connect(this.effects);
+    this.recordings = null; this.lastCut = {}; this.played = {};
+    this.load();
+  }
+  async load(tries = 4) {
+    try {
+      const r = await fetch('sounds/effects.mp3');
+      if (!r.ok) throw new Error(r.status);
+      this.recordings = await this.ctx.decodeAudioData(await r.arrayBuffer());
+    } catch (e) {
+      console.warn('[sound] effects did not load', e.message);
+      if (tries > 1) setTimeout(() => this.load(tries - 1), 1500);
+    }
   }
   resume() { return this.ctx.state === 'running' ? null : this.ctx.resume(); }
 
@@ -67,39 +87,44 @@ export class Sound {
   }
   level(id) { return this.voices.get(id)?.level ?? 0; }
 
-  slap(pos, strength = 0.5) {
-    const t = this.ctx.currentTime, g = this.ctx.createGain(), p = this.panner(1.5), s = this.ctx.createBufferSource(), b = this.ctx.createBiquadFilter();
-    s.buffer = this.noise; s.playbackRate.value = 0.8 + Math.random() * 0.4;
-    b.type = 'bandpass'; b.frequency.value = 280 + Math.random() * 160; b.Q.value = 1.1;
-    g.gain.setValueAtTime(0.25 + 0.9 * strength, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+  // Plays a recording at a place in the room. `echo` is how much of it the concrete throws back.
+  play(name, pos, { gain = 1, rate = 1, delay = 0, near = 2, echo = 0.25, pick = null } = {}) {
+    if (!this.recordings) return;
+    const cuts = CUTS[name];
+    let i = pick ?? Math.floor(Math.random() * cuts.length);
+    if (pick === null && cuts.length > 1 && i === this.lastCut[name]) i = (i + 1) % cuts.length; // never the same one twice running
+    this.lastCut[name] = i;
+    const [from, length] = cuts[i], t = this.ctx.currentTime + delay, s = this.ctx.createBufferSource(), g = this.ctx.createGain(), p = this.panner(near), e = this.ctx.createGain();
+    s.buffer = this.recordings; s.playbackRate.value = rate; g.gain.value = gain; e.gain.value = echo;
     this.place(p, pos);
-    s.connect(b).connect(g).connect(p).connect(this.effects);
-    s.start(t); s.stop(t + 0.15); s.onended = () => p.disconnect();
+    s.connect(g).connect(p); p.connect(this.effects); p.connect(e).connect(this.echo);
+    s.start(t, from, length); s.onended = () => { p.disconnect(); e.disconnect(); };
+    this.played[name] = (this.played[name] ?? 0) + 1;
   }
-  // One burst of filtered noise, placed in the room.
-  burst(pos, { type = 'lowpass', from, to = from, q = 0.7, gain, length, delay = 0, near = 2 }) {
-    const t = this.ctx.currentTime + delay, g = this.ctx.createGain(), p = this.panner(near), s = this.ctx.createBufferSource(), b = this.ctx.createBiquadFilter();
-    s.buffer = this.noise; s.loop = true; b.type = type; b.Q.value = q;
-    b.frequency.setValueAtTime(from, t); b.frequency.exponentialRampToValueAtTime(to, t + length);
-    g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.0008, t + length);
-    this.place(p, pos);
-    s.connect(b).connect(g).connect(p).connect(this.effects);
-    s.start(t); s.stop(t + length + 0.02); s.onended = () => p.disconnect();
+  // A hand or foot landing on 'wood', 'table' or 'concrete'.
+  hit(surface, pos, strength = 0.5) {
+    const k = Math.min(1, strength);
+    this.play(surface, pos, { gain: (0.3 + 0.9 * k) * (surface === 'table' ? 0.6 : 1), rate: 0.9 + Math.random() * 0.16 + k * 0.06, near: 1.6, echo: surface === 'concrete' ? 0.35 : 0.22 });
   }
-  gunshot(pos) {
-    this.burst(pos, { type: 'highpass', from: 1500, gain: 0.8, length: 0.05 });
-    this.burst(pos, { from: 5200, to: 300, gain: 1.3, length: 0.28 });
-    this.burst(pos, { from: 900, to: 90, gain: 0.7, length: 1.1, delay: 0.03 }); // the room answering
-    const t = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
-    o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(38, t + 0.2);
-    g.gain.setValueAtTime(0.7, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
-    o.connect(g).connect(this.effects); o.start(t); o.stop(t + 0.27);
+  gunshot(pos) { this.play('shot', pos, { gain: 1.7, near: 5, echo: 0.9 }); this.play('shot', pos, { gain: 0.7, rate: 0.55, near: 5, echo: 0.6 }); } // the second, slowed down, is the weight under it
+  click(pos) { this.play('dry', pos, { gain: 1.3, near: 3, echo: 0.4 }); }
+  cock(pos, delay = 0) { this.play('cock', pos, { gain: 0.8, near: 2.5, delay }); }
+  spinCylinder(pos, delay = 0) { [1, 0.94, 0.85, 0.72].forEach((rate, i) => { this.play('spin', pos, { gain: 0.5 - i * 0.07, rate, delay: delay + i * 0.27, pick: i % 2, near: 2.5 }); }); }
+
+  // A low hum and moving air that come up for the match.
+  dread(level) {
+    if (!this.hum) {
+      const { ctx } = this, out = ctx.createGain(), low = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 240 });
+      out.gain.value = 0; low.connect(out).connect(this.effects);
+      for (const [f0, v] of [[55, 0.5], [58.2, 0.42], [82.6, 0.2], [110.7, 0.12]]) { const o = new OscillatorNode(ctx, { frequency: f0, type: 'triangle' }), g = new GainNode(ctx, { gain: v }); o.connect(g).connect(low); o.start(); }
+      const n = ctx.createBuffer(1, ctx.sampleRate * 4, ctx.sampleRate), d = n.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      const air = new AudioBufferSourceNode(ctx, { buffer: n, loop: true }), band = new BiquadFilterNode(ctx, { type: 'bandpass', frequency: 190, Q: 1.4 }), sway = new OscillatorNode(ctx, { frequency: 0.07 }), depth = new GainNode(ctx, { gain: 80 });
+      sway.connect(depth).connect(band.frequency); air.connect(band).connect(low); air.start(); sway.start();
+      this.hum = out;
+    }
+    this.hum.gain.setTargetAtTime(level * 0.16, this.ctx.currentTime, 0.8);
   }
-  click(pos, delay = 0, gain = 0.8) {
-    this.burst(pos, { type: 'bandpass', from: 2600, q: 5, gain, length: 0.03, delay });
-    this.burst(pos, { type: 'bandpass', from: 900, q: 3, gain: gain * 0.6, length: 0.05, delay: delay + 0.008 });
-  }
-  spinCylinder(pos, delay = 0) { for (let i = 0; i < 14; i++) this.click(pos, delay + 0.035 * i + 0.0035 * i * i, 0.22); }
 
   tones(notes, type = 'triangle', gain = 0.16) {
     let t = this.ctx.currentTime;

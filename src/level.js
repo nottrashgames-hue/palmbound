@@ -3,7 +3,8 @@
 import { Euler, Quaternion } from 'three';
 import { Box } from './physics.js';
 
-const C = { floor: 0x5a4032, wall: 0x46505f, trim: 0x33251d, ceiling: 0x343a45, table: 0x9a5f33, tableLeg: 0x6e4122, chair: 0x84502b, lamp: 0x23262c, bulb: 0xffd9a0 };
+// Tints over the photographed surfaces; the lamp has none and shows these as they are.
+const C = { floor: 0xd8cfc6, wall: 0xdfe3e8, trim: 0x6b5c55, ceiling: 0x9aa0a8, table: 0xffffff, tableLeg: 0xb0a098, chair: 0xc2b2a8, lamp: 0x23262c, bulb: 0xffd9a0 };
 const yaw = (a) => new Quaternion().setFromEuler(new Euler(0, a, 0)).toArray();
 
 export const ROOM = { half: 7, height: 4.5 };
@@ -27,7 +28,7 @@ export function buildLevel() {
   };
 
   const { half: h, height: H } = ROOM;
-  add([0, -0.5, 0], [2 * h + 2, 1, 2 * h + 2], C.floor, { tag: 'wood' });
+  add([0, -0.5, 0], [2 * h + 2, 1, 2 * h + 2], C.floor, { tag: 'floor' });
   add([0, H + 0.5, 0], [2 * h + 2, 1, 2 * h + 2], C.ceiling);
   for (const s of [-1, 1]) {
     add([s * (h + 0.5), H / 2, 0], [1, H, 2 * h + 2], C.wall);
@@ -38,9 +39,9 @@ export function buildLevel() {
 
   // table: a 32-sided top on a central pedestal, with room to crawl underneath
   const t = TABLE;
-  round(t.height - t.thickness / 2, t.thickness, t.radius, 16, C.table, { tag: 'wood' });
-  round((t.height - t.thickness + 0.08) / 2, t.height - t.thickness - 0.08, 0.13, 4, C.tableLeg, { tag: 'wood' });
-  round(0.04, 0.08, 0.5, 8, C.tableLeg, { tag: 'wood' });
+  round(t.height - t.thickness / 2, t.thickness, t.radius, 16, C.table, { tag: 'table' });
+  round((t.height - t.thickness + 0.08) / 2, t.height - t.thickness - 0.08, 0.13, 4, C.tableLeg, { tag: 'table' });
+  round(0.04, 0.08, 0.5, 8, C.tableLeg, { tag: 'table' });
 
   // chairs
   for (let i = 0; i < CHAIRS; i++) {
@@ -55,8 +56,8 @@ export function buildLevel() {
   }
 
   // lamp hanging over the table
-  add([0, (LAMP_Y + 0.25 + H) / 2, 0], [0.03, H - LAMP_Y - 0.25, 0.03], C.lamp);
-  round(LAMP_Y + 0.17, 0.16, 0.3, 8, C.lamp);
+  add([0, (LAMP_Y + 0.25 + H) / 2, 0], [0.03, H - LAMP_Y - 0.25, 0.03], C.lamp, { tag: 'metal' });
+  round(LAMP_Y + 0.17, 0.16, 0.3, 8, C.lamp, { tag: 'metal' });
   round(LAMP_Y + 0.07, 0.05, 0.12, 6, C.bulb, { tag: 'glow' });
   return out;
 }
